@@ -423,7 +423,7 @@ void testCallbackAndDriverFailures() {
     check(steadyClockLink->sendCanFrame(buf_t(8, 1)) == ReturnValue::SUCCESS,
           "default steady clock path failed");
     std::uint16_t ignored = 0;
-    check(steadyClockLink->handleIncomingCanFrame({0x32, 0, 0}, ignored) == ReturnValue::OVERFLOW,
+    check(steadyClockLink->handleIncomingCanFrame({0x32, 0, 0}, ignored) == ReturnValue::OVERFLOW_OCCURRED,
           "default clock transfer cleanup failed");
     driver.setBehavior(isotpp::test::MockCanDriver::Behavior::THROW);
     check(steadyClockLink->sendCanFrame({1}) == ReturnValue::ERROR,
@@ -586,7 +586,7 @@ void testFlowControlOutcomesAndSequenceRollover() {
 
     check(link->sendCanFrame(buf_t(8, 1)) == ReturnValue::SUCCESS, "overflow test did not start");
     link->poll();
-    check(link->handleIncomingCanFrame({0x32, 0, 0}, length) == ReturnValue::OVERFLOW,
+    check(link->handleIncomingCanFrame({0x32, 0, 0}, length) == ReturnValue::OVERFLOW_OCCURRED,
           "peer overflow was not reported");
 
     check(link->sendCanFrame(buf_t(120, 0xA5)) == ReturnValue::SUCCESS,

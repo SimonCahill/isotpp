@@ -31,7 +31,7 @@ namespace isotpp { namespace types {
         IN_PROGRESS         = 2,
 
         /** The peer rejected a transfer for overflow, or a payload cannot be encoded. */
-        OVERFLOW            = 3,
+        OVERFLOW_OCCURRED   = 3,
 
         /** A frame arrived in the wrong state or with the wrong sequence number. */
         UNEXPECTED_FRAME    = 4,

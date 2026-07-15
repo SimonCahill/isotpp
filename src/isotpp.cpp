@@ -108,7 +108,7 @@ ReturnValue IsoTpp::sendFirstFrame(CanId id) {
     } else {
         // ISO 15765-2:2016 escape: zero 12-bit length, 32-bit length, two bytes.
         // Constructing a vector beyond 4 GiB is not a practical unit-test path.
-        if (size > std::numeric_limits<std::uint32_t>::max()) return ReturnValue::OVERFLOW; // GCOVR_EXCL_BR_LINE
+        if (size > std::numeric_limits<std::uint32_t>::max()) return ReturnValue::OVERFLOW_OCCURRED; // GCOVR_EXCL_BR_LINE
         const std::uint32_t length = static_cast<std::uint32_t>(size);
         frame[0] = 0x10U;
         frame[1] = 0;
@@ -324,7 +324,7 @@ ReturnValue IsoTpp::handleIncomingCanFrame(const buf_t& frame, std::uint16_t& re
             if (status == static_cast<std::uint8_t>(FlowControlFlag::ABORT_TRANSMISSION)) {
                 m_sendState = SendState::ERROR;
                 m_sendBuffer.clear();
-                result = ReturnValue::OVERFLOW;
+                result = ReturnValue::OVERFLOW_OCCURRED;
             } else if (status == static_cast<std::uint8_t>(FlowControlFlag::WAIT)) {
                 if (++m_waitFrameCount > m_maxWaitFrames) {
                     m_sendState = SendState::ERROR;
