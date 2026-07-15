@@ -1,0 +1,74 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86
+            platform: linux/386
+          - arch: x86_64
+            platform: linux/amd64
+          - arch: armhf
+            platform: linux/arm/v7
+          - arch: aarch64
+            platform: linux/arm64
+          - arch: riscv64
+            platform: linux/riscv64
+          - arch: s390x-big-endian
+            platform: linux/s390x
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: all
+      - uses: docker/setup-buildx-action@v4
+      - name: Build dev container and run tests
+        run: bash eng/run_container.sh "${{ matrix.platform }}"
+
+  coverage:
+    name: Coverage (100% required)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Run coverage in the x86_64 dev container
+        run: bash eng/run_container.sh linux/amd64 coverage
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: build/container-amd64-coverage/coverage/
+          if-no-files-found: error
+
+  windows:
+    name: Windows ${{ matrix.arch }}
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86
+            generator_arch: Win32
+          - arch: x86_64
+            generator_arch: x64
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test with the local developer script
+        shell: pwsh
+        run: >-
+          ./eng/build_and_test.ps1
+          -Architecture ${{ matrix.generator_arch }}
+          -BuildDirectory build/windows-${{ matrix.arch }}

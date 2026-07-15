@@ -1,0 +1,12 @@
+{
+    "name": "isotpp Linux s390x (big endian)",
+    "build": {
+        "dockerfile": "../dockerfile",
+        "context": "../..",
+        "options": ["--platform=linux/s390x"]
+    },
+    "runArgs": ["--platform=linux/s390x"],
+    "workspaceFolder": "/workspace",
+    "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+    "remoteEnv": { "HOME": "/tmp" }
+}

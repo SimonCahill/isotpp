@@ -1,0 +1,12 @@
+{
+    "name": "isotpp Linux armhf",
+    "build": {
+        "dockerfile": "../dockerfile",
+        "context": "../..",
+        "options": ["--platform=linux/arm/v7"]
+    },
+    "runArgs": ["--platform=linux/arm/v7"],
+    "workspaceFolder": "/workspace",
+    "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+    "remoteEnv": { "HOME": "/tmp" }
+}

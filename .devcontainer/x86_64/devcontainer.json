@@ -1,0 +1,12 @@
+{
+    "name": "isotpp Linux x86_64",
+    "build": {
+        "dockerfile": "../dockerfile",
+        "context": "../..",
+        "options": ["--platform=linux/amd64"]
+    },
+    "runArgs": ["--platform=linux/amd64"],
+    "workspaceFolder": "/workspace",
+    "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+    "remoteEnv": { "HOME": "/tmp" }
+}

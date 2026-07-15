@@ -1,0 +1,12 @@
+{
+    "name": "isotpp Linux riscv64",
+    "build": {
+        "dockerfile": "../dockerfile",
+        "context": "../..",
+        "options": ["--platform=linux/riscv64"]
+    },
+    "runArgs": ["--platform=linux/riscv64"],
+    "workspaceFolder": "/workspace",
+    "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+    "remoteEnv": { "HOME": "/tmp" }
+}
