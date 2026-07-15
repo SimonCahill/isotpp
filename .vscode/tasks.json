@@ -1,0 +1,110 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "test: native (all mocks and features)",
+            "type": "shell",
+            "command": "bash eng/build_and_test.sh build/vscode-native",
+            "group": { "kind": "test", "isDefault": true },
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "coverage: enforce 100%",
+            "type": "shell",
+            "command": "bash eng/coverage.sh build/vscode-coverage",
+            "group": "test",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "container: Linux x86",
+            "type": "shell",
+            "command": "bash eng/run_container.sh linux/386",
+            "group": "test",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "container: Linux x86_64",
+            "type": "shell",
+            "command": "bash eng/run_container.sh linux/amd64",
+            "group": "test",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "container: Linux armhf",
+            "type": "shell",
+            "command": "bash eng/run_container.sh linux/arm/v7",
+            "group": "test",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "container: Linux aarch64",
+            "type": "shell",
+            "command": "bash eng/run_container.sh linux/arm64",
+            "group": "test",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "container: Linux riscv64",
+            "type": "shell",
+            "command": "bash eng/run_container.sh linux/riscv64",
+            "group": "test",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "container: Linux s390x (big endian)",
+            "type": "shell",
+            "command": "bash eng/run_container.sh linux/s390x",
+            "group": "test",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "container: coverage x86_64",
+            "type": "shell",
+            "command": "bash eng/run_container.sh linux/amd64 coverage",
+            "group": "test",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "windows: x86 build and test",
+            "type": "shell",
+            "command": "powershell -ExecutionPolicy Bypass -File eng/build_and_test.ps1 -Architecture Win32 -BuildDirectory build/vscode-windows-x86",
+            "group": "test",
+            "windows": {
+                "command": "powershell -ExecutionPolicy Bypass -File eng/build_and_test.ps1 -Architecture Win32 -BuildDirectory build/vscode-windows-x86"
+            },
+            "problemMatcher": ["$msCompile"]
+        },
+        {
+            "label": "windows: x86_64 build and test",
+            "type": "shell",
+            "command": "powershell -ExecutionPolicy Bypass -File eng/build_and_test.ps1 -Architecture x64 -BuildDirectory build/vscode-windows-x64",
+            "group": "test",
+            "windows": {
+                "command": "powershell -ExecutionPolicy Bypass -File eng/build_and_test.ps1 -Architecture x64 -BuildDirectory build/vscode-windows-x64"
+            },
+            "problemMatcher": ["$msCompile"]
+        },
+        {
+            "label": "containers: all Linux architectures",
+            "dependsOrder": "sequence",
+            "dependsOn": [
+                "container: Linux x86",
+                "container: Linux x86_64",
+                "container: Linux armhf",
+                "container: Linux aarch64",
+                "container: Linux riscv64",
+                "container: Linux s390x (big endian)"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "windows: all architectures",
+            "dependsOrder": "sequence",
+            "dependsOn": [
+                "windows: x86 build and test",
+                "windows: x86_64 build and test"
+            ],
+            "problemMatcher": []
+        }
+    ]
+}
