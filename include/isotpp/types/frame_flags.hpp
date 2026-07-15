@@ -1,5 +1,5 @@
 /**
- * @file FrameFlags.hpp
+ * @file frame_flags.hpp
  * @author Simon Cahill (contact@simonc.eu)
  * @brief Contains the declaration of flags usable by all frames and machine types.
  * @version 0.1
@@ -13,9 +13,9 @@
 
 #include <stdint.h>
 
-#include "FrameType.hpp"
+#include "frame_type.hpp"
 
-namespace isotpp { namespace types {
+namespace isotpp::types {
 
     /**
      * @brief Enum type containing the different possible flow control flags for ISOTP communication.
@@ -37,6 +37,6 @@ namespace isotpp { namespace types {
         ABORT_TRANSMISSION = 2
     };
 
-} /* namespace types */ } /* namespace isotpp */
+} // namespace isotpp::types
 
 #endif // ISOTPP_INCLUDE_TYPES_FRAMEFLAGS_HPP

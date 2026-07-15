@@ -1,5 +1,5 @@
 /**
- * @file ReturnValue.hpp
+ * @file return_value.hpp
  * @author Simon Cahill (contact@simonc.eu)
  * @brief Contains the different return values possible with isotpp
  * @version 0.1
@@ -22,9 +22,7 @@ namespace isotpp { namespace types {
          */
         SUCCESS             = 0,
 
-        /**
-         * @brief A generic/system error has occurred. Please check @see errno
-         */
+        /** A callback or underlying CAN transmission failed. */
         ERROR               = 1,
 
         /**
@@ -32,23 +30,13 @@ namespace isotpp { namespace types {
          */
         IN_PROGRESS         = 2,
 
-        /**
-         * @brief The current operation has overflowed.
-         * E.g.: The client is trying to send a message too large for the current buffer.
-         * 
-         * @remarks This error should never occur because of the use of STL containers
-         */
+        /** The peer rejected a transfer for overflow, or a payload cannot be encoded. */
         OVERFLOW            = 3,
 
-        /**
-         * @brief Received an unexpected consecutive frame ID.
-         * The client has sent the frame in the wrong order.
-         */
+        /** A frame arrived in the wrong state or with the wrong sequence number. */
         UNEXPECTED_FRAME    = 4,
 
-        /**
-         * @brief The input buffer is full and can no longer accept data.
-         */
+        /** The announced inbound payload exceeds the configured receive limit. */
         BUFFER_FULL         = 5,
 
         /**
@@ -59,7 +47,13 @@ namespace isotpp { namespace types {
         /**
          * @brief The frame was an unexpected size.
          */
-        INVALID_LENGTH      = 7
+        INVALID_LENGTH      = 7,
+
+        /** No complete application message is waiting to be read. */
+        NO_DATA             = 8,
+
+        /** A flow-control frame contained a reserved/invalid status. */
+        INVALID_FLOW_STATUS = 9
     };
 
 } /* namespace types */ } /* namespace isotpp */

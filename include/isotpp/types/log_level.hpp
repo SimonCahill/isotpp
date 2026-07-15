@@ -1,5 +1,5 @@
 /**
- * @file LogLevel.hpp
+ * @file log_level.hpp
  * @author Simon Cahill (contact@simonc.eu)
  * @brief Contains the declaration for different logging levels used by IsoTpp
  * @version 0.1
@@ -17,6 +17,7 @@ namespace isotpp {
      * @brief Enumeration containing the different log levels used by IsoTpp.
      */
     enum class LogLevel {
+
         /**
          * @brief A debug message: should not be shown to end-users.
          */
@@ -46,6 +47,7 @@ namespace isotpp {
          * @brief A warning message: maybe the iron is getting too hot after all?
          */
         Warning = 3
+
     };
 
 }

@@ -1,5 +1,5 @@
 /**
- * @file FrameType.hpp
+ * @file frame_type.hpp
  * @author Simon Cahill (contact@simonc.eu)
  * @brief Contains the declaration of the FrameType enum.
  * @version 0.1
@@ -13,7 +13,7 @@
 
 #include <stdint.h>
 
-namespace isotpp { namespace types {
+namespace isotpp::types {
 
     /**
      * @brief Enum type containing the different frame types available for ISOTP communication.
@@ -42,6 +42,6 @@ namespace isotpp { namespace types {
         // type 4-15 are reserved for future use!
     };
 
-} /* namespace types */ } /* namespace isotpp */
+} // namespace isotpp::types
 
 #endif // ISOTPP_INCLUDE_TYPES_FRAMETYPE_HPP
