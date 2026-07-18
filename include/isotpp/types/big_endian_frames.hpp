@@ -4,7 +4,7 @@
  * @brief Contains the declaration of the different frame types used for big endian (be) machines.
  * @version 0.1
  * @date 2022-10-16
- * 
+ *
  * @copyright Copyright (c) 2022 Simon Cahill
  */
 
@@ -29,7 +29,7 @@ namespace isotpp::types::frames {
 
     /**
      * @brief Provides the protocol-control byte layout for big-endian frames.
-     * 
+     *
      * @remarks This is the Protocol Control Information (PCI)
      */
     struct BaseFrame_Struct {
@@ -40,7 +40,7 @@ namespace isotpp::types::frames {
 
     /**
      * @brief Represents a single frame sent via CAN.
-     * 
+     *
      * @remarks A single frame has max. 7 data bytes and 1 control byte, containing the data length and frame type.
      */
     struct SingleFrame_Struct {
@@ -50,12 +50,13 @@ namespace isotpp::types::frames {
     } ISOTPP_PACKED;
 
     /**
-     * @brief Represents the first frame in an array of consecutive frames.
-     * Messages sent with multiple frames may be up to 4095 bytes in size.
-     * 
-     * @remarks Because multiple frames can transmit more data than a single frame (duh), this frame also contains 12 bits
-     * dedicated to the actual data length.
-     * This means that the first frame can only transmit 6 bytes of actual data.
+     * @brief Represents the conventional 12-bit first-frame wire layout.
+     *
+     * @remarks The PCI contains 12 bits for the total application-data length,
+     * leaving six payload bytes. The
+     * ISO 15765-2:2016 32-bit escape reuses the same eight wire bytes but stores
+     * its length in bytes 2..5 and therefore carries two payload bytes; inspect
+     * that form through FirstFrame rather than this conventional layout.
      */
     struct FirstFrame_Struct {
         FrameType       frameType: 4; //!< The frame type. Equal to FIRST_FRAME.
@@ -65,8 +66,9 @@ namespace isotpp::types::frames {
     } ISOTPP_PACKED;
 
     /**
-     * @brief One frame in a sea of many. These frames have ID starting with 0, resetting each time a flow-control message is sent.
-     * 
+     * @brief A segmented-transfer frame with a rolling 4-bit sequence number.
+     *
+     * The sequence rolls from 15 to 0 and continues across flow-control blocks.
      * These frames contain up to 7 bytes of data.
      */
     struct ConsecutiveFrame_Struct {

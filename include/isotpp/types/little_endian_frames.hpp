@@ -38,12 +38,13 @@ namespace isotpp::types::frames {
     } ISOTPP_PACKED;
 
     /**
-     * @brief Represents the first frame in an array of consecutive frames.
-     * Messages sent with multiple frames may be up to 4095 bytes in size.
+     * @brief Represents the conventional 12-bit first-frame wire layout.
      *
-     * @remarks Because multiple frames can transmit more data than a single frame (duh), this frame also contains 12 bits
-     * dedicated to the actual data length.
-     * This means that the first frame can only transmit 6 bytes of actual data.
+     * @remarks The PCI contains 12 bits for the total application-data length,
+     * leaving six payload bytes. The
+     * ISO 15765-2:2016 32-bit escape reuses the same eight wire bytes but stores
+     * its length in bytes 2..5 and therefore carries two payload bytes; inspect
+     * that form through FirstFrame rather than this conventional layout.
      */
     struct FirstFrame_Struct {
         uint8_t         dataLengthHigh: 4;  //!< First nybble of the message containing the four high-bits of the data length
@@ -53,8 +54,9 @@ namespace isotpp::types::frames {
     } ISOTPP_PACKED;
 
     /**
-     * @brief One frame in a sea of many. These frames have ID starting with 0, resetting each time a flow-control message is sent.
+     * @brief A segmented-transfer frame with a rolling 4-bit sequence number.
      *
+     * The sequence rolls from 15 to 0 and continues across flow-control blocks.
      * These frames contain up to 7 bytes of data.
      */
     struct ConsecutiveFrame_Struct {
