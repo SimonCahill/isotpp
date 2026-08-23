@@ -29,7 +29,9 @@ The factory defaults and setters are:
 | Setting | Default | Meaning |
 | --- | ---: | --- |
 | `setCanId(CanId)` | `0` | Normal transmit ID and receive-side flow-control reply ID |
-| `setSendCanCallback(sendcancb_t)` | unset | Required adapter for writing a 1–8 byte classic-CAN data field |
+| `setSendCanCallback(sendcancb_t)` | unset | Required platform adapter for writing outgoing CAN data fields |
+| `setCanFd(uint8_t)` | disabled | Enables CAN FD and selects TX data length: 8, 12, 16, 20, 24, 32, 48, or 64 |
+| `setCanFdPadding(uint8_t)` | `0xCC` | Padding used when CAN FD output must be rounded to a legal DLC length |
 | `setGetTickCallback(gettickcb_t)` | steady clock | Monotonic time source returning microseconds |
 | `setLogCallback(logcb_t)` | unset | Optional diagnostic sink |
 | `setReceiveCallback(receivecb_t)` | unset | Called when a complete payload is reassembled |
@@ -41,6 +43,9 @@ The factory defaults and setters are:
 | `setMaximumWaitFrames(uint8_t)` | `1` | Peer WAIT frames accepted during an outbound transfer |
 
 `getCanId(CanId)` remains as a deprecated compatibility alias for `setCanId()`.
+Calling `setCanFd()` without an argument selects 64 bytes. Invalid transmit data
+lengths throw `std::invalid_argument`. Neither CAN FD setting changes classic
+behavior unless `setCanFd()` is called.
 
 Separation time is encoded according to ISO-TP: exact values from 100 through
 900 microseconds use `0xF1` through `0xF9`; other supported values are rounded up
@@ -58,8 +63,10 @@ const isotpp::buf_t payload{0x01, 0x02, 0x03};
 const auto result = endpoint->sendCanFrame(payload);
 ```
 
-Empty payloads are rejected. Payloads of 1–7 bytes are written as a single frame
-before `sendCanFrame()` returns. Larger payloads begin a segmented transfer:
+Empty payloads are rejected. In classic mode, payloads of 1–7 bytes are written
+as a single frame before `sendCanFrame()` returns. In CAN FD mode, payloads up to
+`TX_DL - 2` use a single frame; values above seven use the extended `SF_DL`
+encoding. Larger payloads begin a segmented transfer:
 
 1. The first frame is sent immediately.
 2. The endpoint waits for a flow-control frame from the peer.
@@ -73,20 +80,24 @@ returns `IN_PROGRESS` while the previous one is waiting for flow control or
 sending consecutive frames.
 
 The CAN send callback must return `true` only when the driver accepts the frame.
-A missing callback, a `false` result, or an exception becomes `ReturnValue::ERROR`.
+On a CAN-FD-configured endpoint it must submit all callbacks as CAN FD, including
+short data fields. A missing callback, a `false` result, or an exception becomes
+`ReturnValue::ERROR`.
 
 ## Receiving
 
-Pass each already-filtered classic-CAN data field to either overload:
+Pass each already-filtered CAN data field to either overload:
 
 ```cpp
 std::uint16_t completedLength = 0;
 const auto result = endpoint->handleIncomingCanFrame(data, completedLength);
 ```
 
-`data` must contain 1–8 bytes and must not include the CAN identifier, DLC, or
-timestamp. `completedLength` is zero unless this frame completes a message. It
-saturates at 65535 for a larger extended-length message.
+`data` must not include the CAN identifier, DLC, flags, or timestamp. Classic
+endpoints accept 1–8 bytes. CAN FD endpoints also accept 12, 16, 20, 24, 32, 48,
+and 64-byte data fields and remove ISO-TP padding from completed payloads.
+`completedLength` is zero unless this frame completes a message. It saturates at
+65535 for a larger extended-length message.
 
 Complete payloads remain in a FIFO queue even when a receive callback is
 installed:
@@ -162,10 +173,10 @@ const isotpp::types::canf_t firstPayload = frame.getFrameData();
 ```
 
 `SingleFrame`, `FirstFrame`, `ConsecutiveFrame`, and `FlowControlFrame` validate
-their PCI type and size. Malformed input throws `std::invalid_argument` or
-`std::out_of_range`. `frameTypeOf()` identifies a valid PCI type. On Linux,
-frame views can also convert to a zero-initialized `can_frame`; the conversion
-sets its data length and bytes, but not a CAN identifier.
+classic and CAN FD byte-vector formats. Malformed input throws
+`std::invalid_argument` or `std::out_of_range`. `frameTypeOf()` identifies a
+valid PCI type. On Linux, conversion to `can_frame` is available for views of
+eight bytes or fewer.
 
 These views are optional utilities. `IsoTpp` parses incoming frames directly.
 
@@ -174,6 +185,7 @@ These views are optional utilities. `IsoTpp` parses incoming frames directly.
 Implemented:
 
 - classic CAN ISO-TP single, first, consecutive, and flow-control frames;
+- CAN FD ISO-TP with legal data lengths through 64 bytes and extended single frames;
 - 4-bit consecutive-frame sequence rollover;
 - receive and transmit block flow control;
 - millisecond and 100–900 microsecond `STmin` encodings;
@@ -182,7 +194,6 @@ Implemented:
 
 Outside the current scope:
 
-- CAN FD and its larger single-frame formats;
 - extended and mixed ISO-TP addressing bytes;
 - functional-addressing policy;
 - CAN sockets, device configuration, inbound ID filtering, and retransmission

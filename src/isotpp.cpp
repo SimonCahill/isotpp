@@ -18,6 +18,7 @@ IsoTpp::IsoTpp()
       m_pollInterval(1),
       m_maxReceiveSize(4095U),
       m_receiveExpectedSize(0),
+      m_receiveFrameDataLength(8U),
       m_sendOffset(0),
       m_sendSequence(1),
       m_receiveSequence(1),
@@ -26,6 +27,9 @@ IsoTpp::IsoTpp()
       m_waitFrameCount(0),
       m_configuredBlockSize(8),
       m_maxWaitFrames(1),
+      m_txDataLength(8U),
+      m_canFdPadding(0xCCU),
+      m_canFd(false),
       m_configuredSeparationTimeUs(0),
       m_responseTimeoutUs(100000U),
       m_sendDeadlineUs(0),
@@ -36,6 +40,14 @@ IsoTpp::IsoTpp()
       m_receiveState(ReceiveState::IDLE),
       m_lastSendResult(ReturnValue::SUCCESS),
       m_lastReceiveResult(ReturnValue::NO_DATA) {}
+
+IsoTpp::IsoTppFactory& IsoTpp::IsoTppFactory::setCanFd(std::uint8_t txDataLength) {
+    if (txDataLength < 8U || !IsoTpp::isValidCanFdDataLength(txDataLength))
+        throw std::invalid_argument("CAN FD TX data length must be 8, 12, 16, 20, 24, 32, 48, or 64");
+    m_instance->m_canFd = true;
+    m_instance->m_txDataLength = txDataLength;
+    return *this;
+}
 
 IsoTpp::~IsoTpp() { stopPolling(); }
 
@@ -80,6 +92,28 @@ std::uint32_t IsoTpp::decodeSeparationTime(std::uint8_t encoded) {
     return 0;
 }
 
+bool IsoTpp::isValidCanFdDataLength(std::size_t length) {
+    return length >= 1U && length <= 8U ? true :
+           length == 12U || length == 16U || length == 20U || length == 24U ||
+           length == 32U || length == 48U || length == 64U;
+}
+
+std::size_t IsoTpp::paddedCanFdDataLength(std::size_t length) {
+    static const std::size_t lengths[] = {8U, 12U, 16U, 20U, 24U, 32U, 48U, 64U};
+    for (std::size_t value : lengths)
+        if (length <= value) return value;
+    return 64U; // GCOVR_EXCL_LINE: callers only provide lengths through the CAN FD maximum.
+}
+
+std::size_t IsoTpp::maximumSingleFramePayload() const {
+    return m_txDataLength <= 8U ? 7U : static_cast<std::size_t>(m_txDataLength) - 2U;
+}
+
+void IsoTpp::applyCanFdPadding(buf_t& frame) const {
+    if (m_canFd && frame.size() > 8U)
+        frame.resize(paddedCanFdDataLength(frame.size()), m_canFdPadding);
+}
+
 ReturnValue IsoTpp::sendFlowControlFrame(FlowControlFlag flag, std::uint8_t blockSize,
                                          std::uint32_t separationTimeUs) {
     buf_t frame(3U, 0);
@@ -90,14 +124,20 @@ ReturnValue IsoTpp::sendFlowControlFrame(FlowControlFlag flag, std::uint8_t bloc
 }
 
 ReturnValue IsoTpp::sendSingleFrame(const buf_t& payload, CanId id) {
-    buf_t frame(payload.size() + 1U, 0);
-    frame[0] = static_cast<std::uint8_t>(payload.size());
-    std::copy(payload.begin(), payload.end(), frame.begin() + 1);
+    const bool escapedLength = payload.size() > 7U;
+    const std::size_t payloadOffset = escapedLength ? 2U : 1U;
+    buf_t frame(payload.size() + payloadOffset, 0);
+    if (escapedLength)
+        frame[1] = static_cast<std::uint8_t>(payload.size());
+    else
+        frame[0] = static_cast<std::uint8_t>(payload.size());
+    std::copy(payload.begin(), payload.end(), frame.begin() + static_cast<buf_t::difference_type>(payloadOffset));
+    applyCanFdPadding(frame);
     return sendRaw(id, frame);
 }
 
 ReturnValue IsoTpp::sendFirstFrame(CanId id) {
-    buf_t frame(8U, 0);
+    buf_t frame(m_txDataLength, 0);
     const std::size_t size = m_sendBuffer.size();
     std::size_t payloadOffset;
     if (size <= 4095U) {
@@ -128,13 +168,14 @@ ReturnValue IsoTpp::sendFirstFrame(CanId id) {
 
 ReturnValue IsoTpp::sendConsecutiveFrame() {
     const std::size_t remaining = m_sendBuffer.size() - m_sendOffset;
-    const std::size_t count = std::min<std::size_t>(remaining, 7U);
+    const std::size_t count = std::min<std::size_t>(remaining, m_txDataLength - 1U);
     buf_t frame;
     frame.reserve(count + 1U);
     frame.push_back(static_cast<std::uint8_t>(0x20U | m_sendSequence));
     frame.insert(frame.end(),
                  m_sendBuffer.begin() + static_cast<buf_t::difference_type>(m_sendOffset),
                  m_sendBuffer.begin() + static_cast<buf_t::difference_type>(m_sendOffset + count));
+    applyCanFdPadding(frame);
 
     // Publish the next state before calling the driver. This permits a driver
     // or test adapter to deliver the peer's flow control synchronously.
@@ -184,7 +225,7 @@ ReturnValue IsoTpp::sendCanFrame(const buf_t& payload, CanId canId) {
         return ReturnValue::IN_PROGRESS;
 
     m_lastSendResult = ReturnValue::SUCCESS;
-    if (payload.size() <= 7U) {
+    if (payload.size() <= maximumSingleFramePayload()) {
         const ReturnValue result = sendSingleFrame(payload, canId);
         m_lastSendResult = result;
         if (result == ReturnValue::SUCCESS && m_transmitCallback) {
@@ -223,6 +264,7 @@ void IsoTpp::completeReceive() {
     }
     m_receiveBuffer.clear();
     m_receiveExpectedSize = 0;
+    m_receiveFrameDataLength = 8U;
 }
 
 void IsoTpp::handleIncomingCanFrame(const buf_t& frame) {
@@ -233,26 +275,33 @@ void IsoTpp::handleIncomingCanFrame(const buf_t& frame) {
 ReturnValue IsoTpp::handleIncomingCanFrame(const buf_t& frame, std::uint16_t& receivedLength) {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     receivedLength = 0;
-    if (frame.empty() || frame.size() > 8U) return ReturnValue::INVALID_LENGTH;
+    if (frame.empty() || (!m_canFd && frame.size() > 8U) ||
+        (m_canFd && !isValidCanFdDataLength(frame.size())))
+        return ReturnValue::INVALID_LENGTH;
 
     const std::uint8_t type = static_cast<std::uint8_t>(frame[0] >> 4U);
     ReturnValue result = ReturnValue::SUCCESS;
     // Each branch both validates its PCI fields and advances the corresponding
     // half of the endpoint state machine.
     if (type == static_cast<std::uint8_t>(FrameType::SINGLE_FRAME)) {
-        const std::size_t length = frame[0] & 0x0FU;
-        if (length == 0 || length > 7U || length > frame.size() - 1U)
+        const bool escapedLength = frame.size() > 8U;
+        const std::size_t offset = escapedLength ? 2U : 1U;
+        const std::size_t length = escapedLength ? frame[1] : frame[0] & 0x0FU;
+        if ((escapedLength && (frame[0] & 0x0FU) != 0U) || length == 0U ||
+            (!escapedLength && length > 7U) || (escapedLength && length <= 7U) ||
+            length > frame.size() - offset)
             result = ReturnValue::INVALID_LENGTH;
         else if (length > m_maxReceiveSize)
             result = ReturnValue::BUFFER_FULL;
         else {
             m_receiveState = ReceiveState::IDLE;
-            m_receiveBuffer.assign(frame.begin() + 1, frame.begin() + 1 + static_cast<buf_t::difference_type>(length));
+            m_receiveBuffer.assign(frame.begin() + static_cast<buf_t::difference_type>(offset),
+                                   frame.begin() + static_cast<buf_t::difference_type>(offset + length));
             receivedLength = static_cast<std::uint16_t>(length);
             completeReceive();
         }
     } else if (type == static_cast<std::uint8_t>(FrameType::FIRST_FRAME)) {
-        if (frame.size() != 8U) {
+        if (frame.size() < 8U) {
             result = ReturnValue::INVALID_LENGTH;
         } else {
             std::uint32_t length = (static_cast<std::uint32_t>(frame[0] & 0x0FU) << 8U) | frame[1];
@@ -263,7 +312,8 @@ ReturnValue IsoTpp::handleIncomingCanFrame(const buf_t& frame, std::uint16_t& re
                          (static_cast<std::uint32_t>(frame[4]) << 8U) | frame[5];
                 offset = 6U;
             }
-            if (length <= 7U) {
+            const std::size_t singleFrameCapacity = frame.size() <= 8U ? 7U : frame.size() - 2U;
+            if (length <= singleFrameCapacity) {
                 result = ReturnValue::INVALID_LENGTH;
             } else if (length > m_maxReceiveSize) {
                 m_receiveState = ReceiveState::IDLE;
@@ -271,6 +321,7 @@ ReturnValue IsoTpp::handleIncomingCanFrame(const buf_t& frame, std::uint16_t& re
                 (void)sendFlowControlFrame(FlowControlFlag::ABORT_TRANSMISSION, 0, 0);
             } else {
                 m_receiveExpectedSize = length;
+                m_receiveFrameDataLength = frame.size();
                 m_receiveBuffer.assign(frame.begin() + static_cast<buf_t::difference_type>(offset), frame.end());
                 m_receiveSequence = 1;
                 m_receiveBlockRemaining = m_configuredBlockSize;
@@ -294,7 +345,8 @@ ReturnValue IsoTpp::handleIncomingCanFrame(const buf_t& frame, std::uint16_t& re
         } else {
             const std::size_t remaining = m_receiveExpectedSize - m_receiveBuffer.size();
             const std::size_t count = std::min<std::size_t>(remaining, frame.size() - 1U);
-            if (frame.size() - 1U < std::min<std::size_t>(remaining, 7U)) {
+            if (frame.size() > m_receiveFrameDataLength ||
+                frame.size() - 1U < std::min<std::size_t>(remaining, m_receiveFrameDataLength - 1U)) {
                 m_receiveState = ReceiveState::IDLE;
                 result = ReturnValue::INVALID_LENGTH;
             } else {
@@ -374,6 +426,7 @@ void IsoTpp::poll() {
         m_receiveState = ReceiveState::IDLE;
         m_receiveBuffer.clear();
         m_receiveExpectedSize = 0;
+        m_receiveFrameDataLength = 8U;
     }
 }
 

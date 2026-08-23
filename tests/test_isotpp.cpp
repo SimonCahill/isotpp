@@ -682,6 +682,212 @@ void testFrameViewsAndValidation() {
           "flow-control base copy failed");
 }
 
+void testCanFdConfigurationAndSending() {
+    expectThrows<std::invalid_argument>([] { IsoTpp::IsoTppFactory().setCanFd(7); },
+                                        "undersized CAN FD TX_DL was accepted");
+    expectThrows<std::invalid_argument>([] { IsoTpp::IsoTppFactory().setCanFd(9); },
+                                        "illegal CAN FD TX_DL was accepted");
+
+    const std::uint8_t supportedLengths[] = {8, 12, 16, 20, 24, 32, 48, 64};
+    for (const std::uint8_t txLength : supportedLengths) {
+        isotpp::test::MockCanDriver driver;
+        auto link = IsoTpp::IsoTppFactory()
+            .setCanFd(txLength)
+            .setSendCanCallback(driver.callback())
+            .build();
+        const std::size_t capacity = txLength == 8U ? 7U : txLength - 2U;
+        check(link->sendCanFrame(buf_t(capacity, 0x5AU)) == ReturnValue::SUCCESS,
+              "CAN FD single frame failed for a supported TX_DL");
+        const auto attempts = driver.attempts();
+        check(attempts.size() == 1 && attempts[0].data.size() == txLength,
+              "CAN FD single frame did not use the configured TX_DL capacity");
+        if (txLength > 8U) {
+            check(attempts[0].data[0] == 0 && attempts[0].data[1] == capacity,
+                  "CAN FD escaped single-frame length is wrong");
+        }
+    }
+
+    isotpp::test::MockCanDriver defaultPaddingDriver;
+    auto defaultPadding = IsoTpp::IsoTppFactory()
+        .setCanFd()
+        .setSendCanCallback(defaultPaddingDriver.callback())
+        .build();
+    const std::size_t paddingPayloads[] = {8U, 11U, 15U, 19U, 23U, 31U, 47U};
+    const std::size_t paddedLengths[] = {12U, 16U, 20U, 24U, 32U, 48U, 64U};
+    for (std::size_t i = 0; i < 7U; ++i) {
+        check(defaultPadding->sendCanFrame(buf_t(paddingPayloads[i], 0x5AU)) == ReturnValue::SUCCESS,
+              "CAN FD DLC rounding send failed");
+        const buf_t rounded = defaultPaddingDriver.attempts().back().data;
+        check(rounded.size() == paddedLengths[i] && rounded.back() == 0xCCU,
+              "CAN FD output was not rounded with the default padding byte");
+    }
+
+    isotpp::test::MockCanDriver driver;
+    isotpp::test::MockClock clock;
+    auto link = IsoTpp::IsoTppFactory()
+        .setCanId(CanId(0x700U))
+        .setCanFd()
+        .setCanFdPadding(0xAAU)
+        .setGetTickCallback(clock.callback())
+        .setSendCanCallback(driver.callback())
+        .build();
+
+    check(link->sendCanFrame(buf_t(7U, 0x11U)) == ReturnValue::SUCCESS,
+          "compact CAN FD single frame failed");
+    check(driver.attempts().back().data == buf_t({0x07, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11}),
+          "compact CAN FD single frame changed classic encoding");
+
+    check(link->sendCanFrame(buf_t(8U, 0x22U)) == ReturnValue::SUCCESS,
+          "escaped CAN FD single frame failed");
+    const buf_t escaped = driver.attempts().back().data;
+    check(escaped.size() == 12U && escaped[0] == 0 && escaped[1] == 8U &&
+              escaped[10] == 0xAAU && escaped[11] == 0xAAU,
+          "CAN FD single-frame padding is wrong");
+
+    driver.clear();
+    check(link->sendCanFrame(buf_t(70U, 0x33U)) == ReturnValue::SUCCESS,
+          "segmented CAN FD send failed to start");
+    check(driver.attempts().front().data.size() == 64U &&
+              driver.attempts().front().data[0] == 0x10U &&
+              driver.attempts().front().data[1] == 70U,
+          "CAN FD first frame is wrong");
+    std::uint16_t ignored = 0;
+    check(link->handleIncomingCanFrame({0x30, 0, 0}, ignored) == ReturnValue::SUCCESS,
+          "CAN FD flow control was rejected");
+    link->poll();
+    const buf_t finalFrame = driver.attempts().back().data;
+    check(finalFrame.size() == 12U && finalFrame[0] == 0x21U &&
+              finalFrame[9] == 0xAAU && finalFrame[11] == 0xAAU,
+          "CAN FD final consecutive-frame padding is wrong");
+
+    driver.clear();
+    check(link->sendCanFrame(buf_t(4096U, 0x44U)) == ReturnValue::SUCCESS,
+          "extended-length CAN FD send failed");
+    const buf_t extended = driver.attempts().front().data;
+    check(extended.size() == 64U && extended[0] == 0x10U && extended[1] == 0 &&
+              extended[2] == 0 && extended[3] == 0 && extended[4] == 0x10U && extended[5] == 0,
+          "extended-length CAN FD first-frame encoding is wrong");
+}
+
+void testCanFdReceivingAndRoundTrip() {
+    isotpp::test::MockCanDriver driver;
+    std::uint16_t length = 0;
+    auto classic = IsoTpp::IsoTppFactory().setSendCanCallback(driver.callback()).build();
+    check(classic->handleIncomingCanFrame(buf_t(12U, 0), length) == ReturnValue::INVALID_LENGTH,
+          "classic endpoint accepted a CAN FD data field");
+
+    auto receiver = IsoTpp::IsoTppFactory()
+        .setCanFd(12)
+        .setMaximumReceiveSize(256)
+        .setSendCanCallback(driver.callback())
+        .build();
+    check(receiver->handleIncomingCanFrame({0x00, 0x08, 0, 1, 2, 3, 4, 5, 6, 7, 0xCC, 0xCC}, length) ==
+              ReturnValue::SUCCESS && length == 8U,
+          "escaped CAN FD single frame was not received");
+    buf_t payload;
+    check(receiver->receive(payload) == ReturnValue::SUCCESS && payload == buf_t({0, 1, 2, 3, 4, 5, 6, 7}),
+          "CAN FD single-frame padding leaked into the payload");
+    check(receiver->handleIncomingCanFrame(buf_t(9U, 0), length) == ReturnValue::INVALID_LENGTH,
+          "illegal CAN FD DLC length was accepted");
+    check(receiver->handleIncomingCanFrame({0x01, 0x08, 0, 1, 2, 3, 4, 5, 6, 7, 0, 0}, length) ==
+              ReturnValue::INVALID_LENGTH,
+          "nonzero escaped CAN FD SF nibble was accepted");
+    check(receiver->handleIncomingCanFrame({0x00, 0x07, 0, 1, 2, 3, 4, 5, 6, 0, 0, 0}, length) ==
+              ReturnValue::INVALID_LENGTH,
+          "noncanonical escaped CAN FD single frame was accepted");
+
+    driver.clear();
+    check(receiver->handleIncomingCanFrame({0x10, 0x0B, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, length) ==
+              ReturnValue::SUCCESS,
+          "CAN FD first frame was rejected");
+    check(driver.attempts().back().data == buf_t({0x30, 8, 0}),
+          "CAN FD receive flow-control response is wrong");
+    check(receiver->handleIncomingCanFrame({0x21, 10}, length) == ReturnValue::SUCCESS && length == 11U,
+          "short final CAN FD consecutive frame did not complete");
+    check(receiver->receive(payload) == ReturnValue::SUCCESS && payload.size() == 11U,
+          "segmented CAN FD payload was not queued");
+    for (std::size_t i = 0; i < payload.size(); ++i)
+        check(payload[i] == i, "segmented CAN FD payload was corrupted");
+
+    check(receiver->handleIncomingCanFrame({0x10, 0x14, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, length) ==
+              ReturnValue::SUCCESS,
+          "oversized consecutive-frame validation setup failed");
+    buf_t oversizedConsecutive(16U, 0x55U);
+    oversizedConsecutive[0] = 0x21U;
+    check(receiver->handleIncomingCanFrame(oversizedConsecutive, length) == ReturnValue::INVALID_LENGTH,
+          "consecutive frame larger than the first frame was accepted");
+
+    std::shared_ptr<IsoTpp> sender;
+    std::shared_ptr<IsoTpp> linkedReceiver;
+    sender = IsoTpp::IsoTppFactory()
+        .setCanFd(64)
+        .setSendCanCallback([&linkedReceiver](const CanId&, const buf_t& data) {
+            std::uint16_t completed = 0;
+            return linkedReceiver->handleIncomingCanFrame(data, completed) == ReturnValue::SUCCESS;
+        })
+        .build();
+    linkedReceiver = IsoTpp::IsoTppFactory()
+        .setCanFd(64)
+        .setBlockSize(2)
+        .setMaximumReceiveSize(512)
+        .setSendCanCallback([&sender](const CanId&, const buf_t& data) {
+            std::uint16_t completed = 0;
+            return sender->handleIncomingCanFrame(data, completed) == ReturnValue::SUCCESS;
+        })
+        .build();
+    buf_t expected(200U);
+    for (std::size_t i = 0; i < expected.size(); ++i) expected[i] = static_cast<std::uint8_t>(i);
+    check(sender->sendCanFrame(expected) == ReturnValue::SUCCESS,
+          "linked CAN FD transfer failed to start");
+    while (sender->isTransmissionInProgress()) sender->poll();
+    check(linkedReceiver->receive(payload) == ReturnValue::SUCCESS && payload == expected,
+          "linked CAN FD transfer was corrupted");
+}
+
+void testCanFdFrameViews() {
+    using namespace isotpp::types;
+
+    SingleFrame allocatedSingle(12);
+    check(allocatedSingle.getDataLength() == 10U && allocatedSingle.getFrameData() == canf_t(10U, 0),
+          "allocated CAN FD single-frame view is wrong");
+    SingleFrame single({0x00, 0x08, 0, 1, 2, 3, 4, 5, 6, 7, 0xCC, 0xCC});
+    check(single.getDataLength() == 8U && single.getFrameData() == canf_t({0, 1, 2, 3, 4, 5, 6, 7}),
+          "parsed CAN FD single-frame view is wrong");
+    expectThrows<std::out_of_range>([] { SingleFrame(canf_t(10U, 0)); },
+                                    "illegal CAN FD view data length was accepted");
+    expectThrows<std::invalid_argument>([] {
+        SingleFrame(canf_t{0x00, 0x07, 0, 1, 2, 3, 4, 5, 6, 0, 0, 0});
+    }, "noncanonical CAN FD single-frame view was accepted");
+    expectThrows<std::invalid_argument>([] {
+        SingleFrame(canf_t{0x01, 0x08, 0, 1, 2, 3, 4, 5, 6, 7, 0, 0});
+    }, "nonzero escaped CAN FD single-frame nibble was accepted by the view");
+
+    const std::size_t fdLengths[] = {12U, 16U, 20U, 24U, 32U, 48U, 64U};
+    for (const std::size_t fdLength : fdLengths) {
+        ConsecutiveFrame supported(fdLength);
+        check(supported.getDataLength() == fdLength - 1U,
+              "portable frame view rejected a legal CAN FD data length");
+    }
+
+    FirstFrame first({0x10, 0x0B, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+    check(first.getExtendedDataLength() == 11U && first.getFrameData() == canf_t({0, 1, 2, 3, 4, 5, 6, 7, 8, 9}),
+          "CAN FD first-frame view is wrong");
+    expectThrows<std::invalid_argument>([] {
+        FirstFrame(canf_t{0x10, 0x0A, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+    }, "unnecessary CAN FD first frame was accepted");
+
+    ConsecutiveFrame consecutive({0x2A, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10});
+    check(consecutive.getSequenceNumber() == 10U && consecutive.getDataLength() == 11U,
+          "CAN FD consecutive-frame view is wrong");
+    FlowControlFrame flow({0x30, 4, 5, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC});
+    check(flow.getNextBlockSize() == 4U && flow.getFrameSeparationTime() == 5U,
+          "padded CAN FD flow-control view is wrong");
+#if defined(__linux__)
+    expectThrows<std::out_of_range>([&single] { (void)static_cast<can_frame>(single); },
+                                    "CAN FD view was converted to classic can_frame");
+#endif
+}
+
 void testBackgroundPollerAndCompletionExceptions() {
     isotpp::test::MockCanDriver driver;
     isotpp::test::MockCallbacks callbacks;
@@ -726,6 +932,9 @@ int main() {
         testProtocolValidationAndTimingEncodings();
         testFlowControlOutcomesAndSequenceRollover();
         testFrameViewsAndValidation();
+        testCanFdConfigurationAndSending();
+        testCanFdReceivingAndRoundTrip();
+        testCanFdFrameViews();
         testBackgroundPollerAndCompletionExceptions();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';

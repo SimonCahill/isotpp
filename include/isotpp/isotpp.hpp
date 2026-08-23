@@ -3,7 +3,7 @@
 
 /**
  * @file isotpp.hpp
- * @brief Public API for an ISO 15765-2 transport endpoint over classic CAN.
+ * @brief Public API for an ISO 15765-2 transport endpoint over classic CAN or CAN FD.
  *
  * Applications create an endpoint with IsoTpp::IsoTppFactory, pass raw CAN
  * payloads to handleIncomingCanFrame(), and provide a callback which writes
@@ -45,8 +45,10 @@ namespace isotpp {
     /** Optional diagnostic sink. Exceptions thrown by it are ignored. */
     using logcb_t = std::function<void(const std::string&)>;
     /**
-     * CAN transmit adapter. The arguments are the CAN identifier and 1..8 CAN
-     * data bytes. Return true only when the driver accepted the frame.
+     * CAN transmit adapter. The arguments are the CAN identifier and raw CAN
+     * data bytes. Return true only when the driver accepted the frame. On an
+     * endpoint configured for CAN FD, the adapter must submit every callback as
+     * a CAN FD frame, including data fields containing eight bytes or fewer.
      */
     using sendcancb_t = std::function<bool(const CanId&, const buf_t&)>;
     /** Optional monotonic clock returning microseconds. */
@@ -95,14 +97,16 @@ namespace isotpp {
 
         public: // +++ Public API +++
             /**
-             * Processes one classic-CAN data field.
-             * @param frame The 1..8 data bytes, excluding CAN identifier and metadata.
+             * Processes one CAN data field.
+             * @param frame The data bytes, excluding CAN identifier and metadata.
+             * Classic endpoints accept 1..8 bytes; CAN FD endpoints additionally
+             * accept the legal CAN FD data lengths through 64 bytes.
              */
             void handleIncomingCanFrame(const buf_t& frame);
 
             /**
-             * Processes one classic-CAN data field and reports protocol errors.
-             * @param frame The 1..8 data bytes, excluding CAN identifier and metadata.
+             * Processes one CAN data field and reports protocol errors.
+             * @param frame The data bytes, excluding CAN identifier and metadata.
              * @param receivedLength Set to the completed payload length, or zero when
              * this frame did not complete a payload. Values above 65535 are saturated.
              */
@@ -156,6 +160,10 @@ namespace isotpp {
             void completeReceive();
             static std::uint8_t encodeSeparationTime(std::uint32_t microseconds);
             static std::uint32_t decodeSeparationTime(std::uint8_t encoded);
+            static bool isValidCanFdDataLength(std::size_t length);
+            static std::size_t paddedCanFdDataLength(std::size_t length);
+            std::size_t maximumSingleFramePayload() const;
+            void applyCanFdPadding(buf_t& frame) const;
 
             mutable recursive_mutex m_mutex;
             std::atomic<bool> m_keepPollerAlive;
@@ -177,6 +185,7 @@ namespace isotpp {
 
             std::size_t m_maxReceiveSize;
             std::size_t m_receiveExpectedSize;
+            std::size_t m_receiveFrameDataLength;
             std::size_t m_sendOffset;
             std::uint8_t m_sendSequence;
             std::uint8_t m_receiveSequence;
@@ -186,6 +195,9 @@ namespace isotpp {
 
             std::uint8_t m_configuredBlockSize;
             std::uint8_t m_maxWaitFrames;
+            std::uint8_t m_txDataLength;
+            std::uint8_t m_canFdPadding;
+            bool m_canFd;
             std::uint32_t m_configuredSeparationTimeUs;
             std::uint64_t m_responseTimeoutUs;
             std::uint64_t m_sendDeadlineUs;
@@ -202,9 +214,10 @@ namespace isotpp {
     /**
      * @brief Fluent configuration builder for IsoTpp.
      *
-     * Defaults are CAN ID 0, 4095 receive bytes, block size 8, STmin 0,
-     * one accepted wait frame, and a 100 ms response timeout. A transmit callback
-     * is required before the endpoint can put any frame on the CAN bus.
+     * Defaults are classic CAN, CAN ID 0, 4095 receive bytes, block size 8,
+     * STmin 0, one accepted wait frame, and a 100 ms response timeout. A
+     * transmit callback is required before the endpoint can put any frame on
+     * the CAN bus.
      */
     class IsoTpp::IsoTppFactory final {
         public: // +++ Constructor / Destructor +++
@@ -220,8 +233,18 @@ namespace isotpp {
             /** @deprecated Backwards-compatible alias for setCanId(). */
             IsoTppFactory& getCanId(CanId value) { return setCanId(value); }
 
-            /** Installs the required adapter used to submit classic-CAN frames. */
+            /** Installs the required adapter used to submit CAN frames. */
             IsoTppFactory& setSendCanCallback(sendcancb_t value) { m_instance->m_sendCanCallback = value; return *this; }
+
+            /**
+             * Enables CAN FD and selects the fixed outgoing link-layer data
+             * length. Valid values are 8, 12, 16, 20, 24, 32, 48, and 64.
+             * @throws std::invalid_argument when @p txDataLength is invalid.
+             */
+            IsoTppFactory& setCanFd(std::uint8_t txDataLength = 64U);
+
+            /** Sets the byte used when CAN FD output must be rounded to a legal DLC. */
+            IsoTppFactory& setCanFdPadding(std::uint8_t value) { m_instance->m_canFdPadding = value; return *this; }
 
             /** Overrides the steady clock; the callback must return monotonic microseconds. */
             IsoTppFactory& setGetTickCallback(gettickcb_t value) { m_instance->m_getSysTickCallback = value; return *this; }

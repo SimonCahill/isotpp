@@ -1,8 +1,9 @@
 # isotpp
 
-`isotpp` is a C++17 implementation of ISO 15765-2 (ISO-TP) over classic CAN. It
-provides a platform-independent transport state machine while leaving CAN I/O,
-identifier filtering, and device ownership to the application.
+`isotpp` is a C++17 implementation of ISO 15765-2 (ISO-TP) over classic CAN and
+CAN FD. It provides a platform-independent transport state machine while
+leaving CAN I/O, identifier filtering, frame metadata, and device ownership to
+the application.
 
 The current implementation is bidirectional and includes:
 
@@ -15,9 +16,10 @@ The current implementation is bidirectional and includes:
 - SocketCAN-compatible CAN identifiers on every supported platform; and
 - validated helpers for inspecting raw ISO-TP frames.
 
-The library targets classic CAN data fields of 1–8 bytes. CAN FD, extended or
-mixed ISO-TP addressing, CAN device access, and inbound CAN-ID filtering are not
-implemented by this library.
+Classic CAN remains the default. CAN FD is opt-in and supports fixed transmit
+data lengths of 8, 12, 16, 20, 24, 32, 48, or 64 bytes, including the extended
+single-frame length encoding. Extended or mixed ISO-TP addressing, CAN device
+access, and inbound CAN-ID filtering are not implemented by this library.
 
 ## Requirements
 
@@ -110,6 +112,27 @@ frames.
 transfer started successfully, not that it has finished. Use
 `isTransmissionInProgress()`, `lastTransmissionResult()`, or a transmit callback
 to observe completion.
+
+## CAN FD
+
+Enable CAN FD per endpoint and select its transmit data length:
+
+```cpp
+auto endpoint = IsoTpp::IsoTppFactory()
+    .setCanId(CanId(0x700U))
+    .setCanFd(64)
+    .setCanFdPadding(0xCC)
+    .setSendCanCallback([](const CanId& id, const buf_t& data) {
+        return writeCanFdFrame(static_cast<std::uint32_t>(id),
+                               data.data(), data.size());
+    })
+    .build();
+```
+
+For a CAN-FD-configured endpoint, the adapter must submit every callback as a
+CAN FD frame even when `data.size()` is eight or less. The padding byte defaults
+to `0xCC` and is used when output above eight bytes must be rounded to a legal
+CAN FD data length.
 
 ## Documentation
 

@@ -3,7 +3,7 @@
 
 /**
  * @file isotp_frames.hpp
- * @brief Validated views over the four classic-CAN ISO-TP frame formats.
+ * @brief Validated byte-vector views over classic-CAN and CAN FD ISO-TP frames.
  *
  * These helpers are optional; IsoTpp parses frames directly. They are useful
  * for diagnostics, tests, and applications which need to inspect PCI fields.
@@ -27,7 +27,7 @@
 
 namespace isotpp::types {
 
-    /** Raw classic-CAN data bytes used by the frame views. */
+    /** Raw classic-CAN or CAN FD data bytes used by the frame views. */
     using canf_t = std::vector<std::uint8_t>;
 
     using frames::SingleFrame_Struct;
@@ -69,7 +69,7 @@ namespace isotpp::types {
 
         protected: // +++ Constructor / Destructor +++
             explicit IIsoTpFrame(size_t size);
-            explicit IIsoTpFrame(const canf_t& frame, size_t maximumSize = 8U);
+            explicit IIsoTpFrame(const canf_t& frame, size_t maximumSize = 64U);
             IIsoTpFrame(const IIsoTpFrame&) = default;
 
         protected: // +++ Protected API +++
@@ -82,7 +82,7 @@ namespace isotpp::types {
     };
 
     /**
-     * @brief Single-frame view carrying one to seven application bytes.
+     * @brief Single-frame view using the compact or CAN FD escaped length form.
      */
     class SingleFrame final : public IIsoTpFrame {
         public:
@@ -104,7 +104,7 @@ namespace isotpp::types {
      */
     class FirstFrame final : public IIsoTpFrame {
         public:
-            /** Allocates the eight bytes required by a first frame. */
+            /** Allocates a legal 8..64-byte first-frame data field. */
             explicit FirstFrame(size_t size);
             /** Parses and validates a raw first frame. */
             explicit FirstFrame(const canf_t& frame);
@@ -123,7 +123,7 @@ namespace isotpp::types {
     };
 
     /**
-     * @brief Consecutive-frame view carrying a sequence number and up to seven bytes.
+     * @brief Consecutive-frame view carrying a sequence number and payload bytes.
      */
     class ConsecutiveFrame final : public IIsoTpFrame {
         public:
