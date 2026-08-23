@@ -303,6 +303,9 @@ void testCanIdHelpersAndFactory() {
 
     CanId id;
     check(static_cast<std::uint32_t>(id) == 0U, "default CAN ID is not zero");
+    const CanId signedConstructorId(static_cast<std::int32_t>(-2));
+    check(static_cast<std::uint32_t>(signedConstructorId) == 0xFFFFFFFEU,
+          "signed CAN ID constructor failed");
     id = 0x123U;
     check(id == CanId(0x123U) && id != CanId(0x124U), "CAN ID comparison failed");
     id.setExtendedFrame();
@@ -683,6 +686,8 @@ void testFrameViewsAndValidation() {
 }
 
 void testCanFdConfigurationAndSending() {
+    expectThrows<std::invalid_argument>([] { IsoTpp::IsoTppFactory().setCanFd(0); },
+                                        "zero CAN FD TX_DL was accepted");
     expectThrows<std::invalid_argument>([] { IsoTpp::IsoTppFactory().setCanFd(7); },
                                         "undersized CAN FD TX_DL was accepted");
     expectThrows<std::invalid_argument>([] { IsoTpp::IsoTppFactory().setCanFd(9); },
@@ -846,6 +851,26 @@ void testCanFdReceivingAndRoundTrip() {
 
 void testCanFdFrameViews() {
     using namespace isotpp::types;
+
+    class ExposedFrame final : public IIsoTpFrame {
+    public:
+        explicit ExposedFrame(const canf_t& frame, std::size_t maximumSize = 64U)
+            : IIsoTpFrame(frame, maximumSize) {}
+
+        canf_t getFrameData() override { return getCanFrame(); }
+        FrameType getFrameType() override { return FrameType::SINGLE_FRAME; }
+        std::uint16_t getDataLength() override { return static_cast<std::uint16_t>(getFrameSize()); }
+        void transfer() override {}
+
+        canf_t& rawFrame() { return getCanFrame(); }
+        std::size_t& rawSize() { return getFrameSize(); }
+    };
+
+    ExposedFrame exposed({0x01, 0xAA});
+    check(exposed.rawFrame() == canf_t({0x01, 0xAA}) && exposed.rawSize() == 2U,
+          "protected frame-view storage accessors failed");
+    expectThrows<std::out_of_range>([] { ExposedFrame(canf_t(12U, 0), 8U); },
+                                    "frame-view maximum size was ignored");
 
     SingleFrame allocatedSingle(12);
     check(allocatedSingle.getDataLength() == 10U && allocatedSingle.getFrameData() == canf_t(10U, 0),

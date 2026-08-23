@@ -42,7 +42,7 @@ IsoTpp::IsoTpp()
       m_lastReceiveResult(ReturnValue::NO_DATA) {}
 
 IsoTpp::IsoTppFactory& IsoTpp::IsoTppFactory::setCanFd(std::uint8_t txDataLength) {
-    if (txDataLength < 8U || !IsoTpp::isValidCanFdDataLength(txDataLength))
+    if (!IsoTpp::isValidCanFdDataLength(txDataLength) || txDataLength < 8U)
         throw std::invalid_argument("CAN FD TX data length must be 8, 12, 16, 20, 24, 32, 48, or 64");
     m_instance->m_canFd = true;
     m_instance->m_txDataLength = txDataLength;
@@ -100,9 +100,9 @@ bool IsoTpp::isValidCanFdDataLength(std::size_t length) {
 
 std::size_t IsoTpp::paddedCanFdDataLength(std::size_t length) {
     static const std::size_t lengths[] = {8U, 12U, 16U, 20U, 24U, 32U, 48U, 64U};
-    for (std::size_t value : lengths)
-        if (length <= value) return value;
-    return 64U; // GCOVR_EXCL_LINE: callers only provide lengths through the CAN FD maximum.
+    for (std::size_t i = 0; i < 7U; ++i)
+        if (length <= lengths[i]) return lengths[i];
+    return lengths[7];
 }
 
 std::size_t IsoTpp::maximumSingleFramePayload() const {

@@ -16,8 +16,7 @@ bool isValidDataLength(std::size_t length) {
 
 // Shared validation for the public typed frame views.
 void requireSize(const canf_t& frame, std::size_t minimum, const char* message) {
-    // IIsoTpFrame already guarantees the upper bound before this validator runs.
-    if (frame.size() < minimum || !isValidDataLength(frame.size())) throw std::invalid_argument(message); // GCOVR_EXCL_BR_LINE: base construction already validates the DLC.
+    if (frame.size() < minimum) throw std::invalid_argument(message);
 }
 
 void requireType(const canf_t& frame, FrameType expected) {
